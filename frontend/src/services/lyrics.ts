@@ -1,5 +1,3 @@
-import { useLibrary } from '../stores/useLibrary';
-
 export interface LyricLine { time: number; text: string; }
 
 export function parseLRC(lrc: string): LyricLine[] {
@@ -27,18 +25,13 @@ export function activeLineIndex(lines: LyricLine[], positionSec: number): number
   return idx;
 }
 
-export async function fetchSyncedLyrics(artist: string, title: string): Promise<LyricLine[] | null> {
+export async function fetchSyncedLyrics(artist: string, title: string, signal?: AbortSignal): Promise<LyricLine[] | null> {
   const url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`;
-  const res = await fetch(url);
-  if (!res.ok) return null;
+  const res = await fetch(url, { signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Lyric lookup failed (${res.status})`);
   const json = await res.json() as { syncedLyrics?: string | null };
   if (!json.syncedLyrics) return null;
   const lines = parseLRC(json.syncedLyrics);
   return lines.length ? lines : null;
-}
-
-export async function lyricsFor(trackId: string): Promise<{ text: string; synced: boolean }> {
-  const t = useLibrary.getState().tracks.find((x) => x.id === trackId);
-  if (t?.lyrics) return { text: t.lyrics, synced: false };
-  return { text: 'No embedded lyrics found. Karaoke view tries LRCLIB automatically — or edit metadata to add lyrics.', synced: false };
 }

@@ -1,4 +1,5 @@
 import { usePlayer } from '../stores/usePlayer';
+import { LyricsPanel } from '../components/LyricsPanel';
 
 export function Queue() {
   const { queue, index, currentTrack, setQueue } = usePlayer();
@@ -22,6 +23,7 @@ export function Queue() {
       ))}
       {queue.length === 0 && <p className="text-sm text-gray-400">Queue is empty. Play anything to fill it.</p>}
       {queue.length > 0 && <button className="rounded border border-white/20 px-3 py-2 text-sm" onClick={() => setQueue([], 0)}>Clear queue</button>}
+      <LyricsPanel />
     </div>
   );
 }
