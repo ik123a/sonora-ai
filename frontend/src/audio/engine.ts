@@ -68,6 +68,7 @@ export class AudioEngine {
   }
 
   get active(): HTMLAudioElement { return this.element(this.usingA ? 'a' : 'b'); }
+  get position(): number { return (this.usingA ? this.elA : this.elB)?.currentTime ?? 0; }
   get idle(): HTMLAudioElement { return this.element(this.usingA ? 'b' : 'a'); }
 
   private resolveUrl(t: Track): string {

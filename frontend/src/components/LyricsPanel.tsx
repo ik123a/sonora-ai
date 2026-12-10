@@ -1,55 +1,63 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '../stores/usePlayer';
-import { activeLineIndex, fetchSyncedLyrics, lyricsFor, type LyricLine } from '../services/lyrics';
+import { useLibrary } from '../stores/useLibrary';
+import { engine } from '../audio/engine';
+import type { Track } from '../types';
+import { activeLineIndex, fetchSyncedLyrics, type LyricLine } from '../services/lyrics';
 
 export function LyricsPanel() {
-  const { currentTrack } = usePlayer();
-  const [text, setText] = useState('No track playing.');
+  const currentTrack = usePlayer((state) => state.currentTrack);
+  return <TrackLyrics key={currentTrack?.id ?? 'idle'} track={currentTrack} />;
+}
+
+function TrackLyrics({ track }: { track: Track | null }) {
+  const embedded = useLibrary((state) => state.tracks.find((item) => item.id === track?.id)?.lyrics);
+  const [notice, setNotice] = useState<string | null>(null);
   const [lines, setLines] = useState<LyricLine[] | null>(null);
-  const [position, setPosition] = useState(0);
+  const [position, setPosition] = useState(() => engine.position);
   const [loading, setLoading] = useState(false);
   const activeRef = useRef<HTMLDivElement>(null);
+  const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setLines(null);
-    setPosition(0);
-    if (!currentTrack) { setText('No track playing.'); return; }
-    void lyricsFor(currentTrack.id).then((r) => setText(r.text));
-  }, [currentTrack]);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const el = document.querySelector('audio');
-      if (el) setPosition(el.currentTime);
-    }, 500);
+    if (!lines) return;
+    const id = window.setInterval(() => setPosition(engine.position), 250);
     return () => window.clearInterval(id);
-  }, []);
+  }, [lines]);
 
-  useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [position, lines]);
+  useEffect(() => () => request.current?.abort(), []);
 
   async function loadKaraoke(): Promise<void> {
-    if (!currentTrack) return;
+    if (!track || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
+    setNotice(null);
     try {
-      const synced = await fetchSyncedLyrics(currentTrack.artist, currentTrack.title);
-      if (synced) setLines(synced);
-      else setText('No synced lyrics on LRCLIB for this track yet.');
+      const synced = await fetchSyncedLyrics(track.artist, track.title, controller.signal);
+      if (controller.signal.aborted) return;
+      if (synced) { setPosition(engine.position); setLines(synced); }
+      else setNotice('No synced lyrics on LRCLIB for this track yet.');
     } catch {
-      setText('Lyrics lookup failed — check connection.');
+      if (!controller.signal.aborted) setNotice('Lyrics lookup failed. Try again when connected.');
     } finally {
-      setLoading(false);
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 
+  const text = track ? embedded || track.lyrics || 'No embedded lyrics. Karaoke view can look up this track on LRCLIB.' : 'No track playing.';
   const active = lines ? activeLineIndex(lines, position) : -1;
+  useEffect(() => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    activeRef.current?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'instant' : 'smooth' });
+  }, [active, lines]);
 
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
       <div className="mb-2 flex items-center justify-between">
         <h2 className="font-display text-lg font-semibold uppercase tracking-wide">Lyrics</h2>
-        {currentTrack && !lines && (
+        {track && !lines && (
           <button className="pill px-3 py-1.5 hover:border-[#ffb800] hover:text-[#ffb800]" disabled={loading} onClick={() => void loadKaraoke()}>
             {loading ? 'Searching…' : 'Karaoke view'}
           </button>
@@ -65,7 +73,10 @@ export function LyricsPanel() {
           ))}
         </div>
       ) : (
-        <p className="whitespace-pre-wrap text-sm text-neutral-300">{text}</p>
+        <>
+          <p className="whitespace-pre-wrap text-sm text-neutral-300">{text}</p>
+          {notice && <p className="mt-2 text-sm text-neutral-400" role="status">{notice}</p>}
+        </>
       )}
     </div>
   );
